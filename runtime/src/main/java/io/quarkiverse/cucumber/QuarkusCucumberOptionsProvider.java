@@ -96,8 +96,7 @@ public class QuarkusCucumberOptionsProvider implements CucumberOptionsAnnotation
 
         @Override
         public Class<? extends ObjectFactory> objectFactory() {
-            // the default only means "not configured", so Cucumber can choose (e.g. in integration tests)
-            return annotation.objectFactory() == CucumberQuarkusTest.CdiObjectFactory.class ? null
+            return annotation.objectFactory() == CucumberOptions.NoObjectFactory.class ? null
                     : annotation.objectFactory();
         }
 

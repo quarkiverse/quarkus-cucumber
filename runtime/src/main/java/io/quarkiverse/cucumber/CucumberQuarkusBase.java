@@ -89,6 +89,7 @@ abstract class CucumberQuarkusBase {
                     .build(systemOptions);
             runtimeOptions = runtimeOptionsBuilder.build(annotationOptions);
         } else {
+            addDefaultsWithoutCucumberOptions(runtimeOptionsBuilder, systemOptions);
             runtimeOptions = runtimeOptionsBuilder.build(systemOptions);
         }
 
@@ -231,6 +232,15 @@ abstract class CucumberQuarkusBase {
      * @return the object factory creating instances of the glue classes
      */
     abstract ObjectFactory createObjectFactory(RuntimeOptions runtimeOptions);
+
+    /**
+     * Adds defaults for test classes without {@link CucumberOptions}. Cucumber's own defaults (the whole classpath)
+     * only apply to the features and glue left unconfigured.
+     *
+     * @param options the options configured by properties
+     */
+    void addDefaultsWithoutCucumberOptions(RuntimeOptionsBuilder builder, RuntimeOptions options) {
+    }
 
     /**
      * Called before each scenario.

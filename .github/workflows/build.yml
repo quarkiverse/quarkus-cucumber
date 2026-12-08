@@ -42,4 +42,9 @@ jobs:
         run: mvn -B clean install -Dno-format
 
       - name: Build with Maven (Native)
-        run: mvn -B install -Dnative -Dquarkus.native.container-build -Dnative.surefire.skip
+        run: mvn -B install -Dno-format -Dnative -Dquarkus.native.container-build -Dnative.surefire.skip
+
+      # the Maven cache is saved after the job, it must not contain the snapshots installed by this build
+      - name: Remove project artifacts from the Maven repository
+        if: always()
+        run: rm -rf ~/.m2/repository/io/quarkiverse/cucumber

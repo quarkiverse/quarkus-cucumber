@@ -1,3 +1,4 @@
+@packaged
 Feature: Packaged application
 
   Scenario: Call the packaged application
