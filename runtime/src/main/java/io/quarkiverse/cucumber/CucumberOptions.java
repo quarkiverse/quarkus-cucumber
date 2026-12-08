@@ -126,6 +126,9 @@ public @interface CucumberOptions {
      * In case a custom ObjectFactory is needed, the class can be specified
      * here. A custom ObjectFactory might be needed when more granular control
      * is needed over the dependency injection mechanism.
+     * <p>
+     * Only used by {@link CucumberQuarkusIntegrationTest}, {@link CucumberQuarkusTest} always creates glue
+     * instances through CDI. With the default, Cucumber chooses the object factory itself.
      *
      * @return an {@link io.cucumber.core.backend.ObjectFactory} implementation
      */
