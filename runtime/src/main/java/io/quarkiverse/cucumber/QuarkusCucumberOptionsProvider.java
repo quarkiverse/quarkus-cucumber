@@ -96,7 +96,8 @@ public class QuarkusCucumberOptionsProvider implements CucumberOptionsAnnotation
 
         @Override
         public Class<? extends ObjectFactory> objectFactory() {
-            return annotation.objectFactory();
+            return annotation.objectFactory() == CucumberOptions.NoObjectFactory.class ? null
+                    : annotation.objectFactory();
         }
 
         @Override

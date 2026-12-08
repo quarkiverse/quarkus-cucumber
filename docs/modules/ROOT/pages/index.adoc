@@ -19,22 +19,6 @@ In your `pom.xml` file, add:
 </dependency>
 ----
 
-== Usage
-
-To bootstrap Cucumber add the following class to your test suite:
-
-[source,java]
-----
-import io.quarkiverse.cucumber.CucumberQuarkusTest;
-
-public class MyTest extends CucumberQuarkusTest {
-
-}
-
-----
-
-This will automatically bootstrap Cucumber, and discover any `.feature` files and step classes that provide glue code.
-
 === Report Plugins
 
 Since Cucumber 8, report plugins that write JSON (e.g. `json`, `html` or `message`) require a JSON library on the classpath.
@@ -49,13 +33,125 @@ Most Quarkus applications already provide Jackson. If yours does not, add `quark
 </dependency>
 ----
 
-== ScenarioScope
+[[failsafe]]
+=== Integration and Native Tests
+
+<<quarkus-integration-test,Integration tests>> and <<quarkus-native-test,native tests>> run after the application is packaged, so they need the Maven Failsafe plugin:
+
+[source,xml]
+----
+<plugin>
+    <artifactId>maven-failsafe-plugin</artifactId>
+    <executions>
+        <execution>
+            <goals>
+                <goal>integration-test</goal>
+                <goal>verify</goal>
+            </goals>
+            <configuration>
+                <systemPropertyVariables>
+                    <java.util.logging.manager>org.jboss.logmanager.LogManager</java.util.logging.manager>
+                    <maven.home>${maven.home}</maven.home>
+                </systemPropertyVariables>
+            </configuration>
+        </execution>
+    </executions>
+</plugin>
+----
+
+Projects created with the Quarkus tooling already contain this configuration.
+
+Native tests additionally need Mandrel or GraalVM in the version required by your Quarkus version, see <<quarkus-native-test>>.
+
+== Usage
+
+The extension runs your features in three ways:
+
+[cols="2,1,1,1"]
+|===
+| |<<quarkus-test>> |<<quarkus-integration-test>> |<<quarkus-native-test>>
+
+|Base class
+|`CucumberQuarkusTest`
+|`CucumberQuarkusIntegrationTest`
+|`CucumberQuarkusIntegrationTest`
+
+|The application runs
+|inside the test JVM
+|as a separate process (jar or container image)
+|as a separate process (native executable)
+
+|Run by
+|Surefire (`mvn test`)
+|Failsafe (`mvn verify`)
+|Failsafe (`mvn verify`)
+
+|Step classes are CDI beans (`@Inject`, `@ConfigProperty`)
+|yes
+|no
+|no
+
+|`@ScenarioScope`
+|yes
+|no
+|no
+
+|`@BeforeScenario` and `@AfterScenario` events
+|yes
+|no
+|no
+
+|Cucumber hooks (`@Before`, `@After`)
+|yes
+|yes
+|yes
+
+|Configuration profile of the application
+|`test`
+|`prod`
+|`prod`
+
+|Run single feature files from the IDE
+|yes
+|no
+|no
+|===
+
+[[quarkus-test]]
+=== QuarkusTest (JVM)
+
+To bootstrap Cucumber add the following class to your test suite:
+
+[source,java]
+----
+import io.quarkiverse.cucumber.CucumberQuarkusTest;
+
+public class MyTest extends CucumberQuarkusTest {
+
+}
+----
+
+This will automatically bootstrap Cucumber, and discover any `.feature` files and step classes that provide glue code.
+
+Like a `@QuarkusTest`, the application runs inside the test JVM.
+Step classes are CDI beans of the application, so you can inject its beans and configuration into them, and use the features described below.
+
+Without `@CucumberOptions`, Cucumber uses all features and step classes on the test classpath, including the ones of your <<quarkus-integration-test,integration tests>>.
+To run those only against the packaged application, exclude them, e.g. by tagging their features with `@packaged`:
+
+[source,java]
+----
+@CucumberOptions(features = "classpath:/", tags = "not @packaged")
+public class MyTest extends CucumberQuarkusTest {
+
+}
+----
+
+==== ScenarioScope
 
 The `@ScenarioScope` annotation allows you to define beans whose state is tied to the lifecycle of a Cucumber scenario. This means that the state of these beans will automatically reset between the execution of each scenario, without the need for manual cleanup.
 
 This feature is particularly useful for managing stateful beans in Cucumber tests, similar to the mechanism provided by Spring, as described in the https://cucumber.io/docs/cucumber/state/?lang=java[Cucumber documentation].
-
-=== Example
 
 The usage of `@ScenarioScope` is similar to other CDI scopes, such as `@ApplicationScoped`.
 Here's how you can define a `@ScenarioScope` bean and use it within your step definitions:
@@ -92,16 +188,16 @@ public class MyStepDefinitions {
 
 In this example, `MyStatefulBean` is injected into the step definition class, and each scenario will have its own instance of the bean. This ensures that the state is isolated across different scenarios.
 
-== Scenario Lifecycle Events
+==== Scenario Lifecycle Events
 
 The extension fires CDI events at the start and end of each scenario, enabling Quarkus-native lifecycle management using the familiar `@Observes` pattern. This is useful for test setup/teardown, logging, resource management, and failure handling.
 
-=== Available Qualifiers
+===== Available Qualifiers
 
-* `@BeforeScenario` - Fired when a scenario starts, before any steps execute
-* `@AfterScenario` - Fired when a scenario finishes (regardless of pass/fail status)
+* `@BeforeScenario`: fired when a scenario starts, before any steps execute
+* `@AfterScenario`: fired when a scenario finishes (regardless of pass/fail status)
 
-=== ScenarioEvent API
+===== ScenarioEvent API
 
 The `ScenarioEvent` class provides access to scenario metadata:
 
@@ -122,7 +218,7 @@ The `ScenarioEvent` class provides access to scenario metadata:
 |Collection of tags (e.g., `@smoke`, `@regression`)
 
 |`getStatus()`
-|Execution status (`PASSED`, `FAILED`, `SKIPPED`) - only available in `@AfterScenario`
+|Execution status (`PASSED`, `FAILED`, `SKIPPED`), only available in `@AfterScenario`
 
 |`isFailed()` / `isPassed()`
 |Convenience methods for checking the result
@@ -131,7 +227,7 @@ The `ScenarioEvent` class provides access to scenario metadata:
 |Access to the underlying Cucumber `TestCase` for advanced use cases
 |===
 
-=== Basic Example
+===== Basic Example
 
 [source,java]
 ----
@@ -154,7 +250,7 @@ public class TestSetupObserver {
 }
 ----
 
-=== Use Case: Database Reset
+===== Use Case: Database Reset
 
 Reset test data before each scenario to ensure test isolation:
 
@@ -171,14 +267,14 @@ public class DatabaseResetObserver {
         // Clear test data before each scenario
         em.createQuery("DELETE FROM Order").executeUpdate();
         em.createQuery("DELETE FROM Customer").executeUpdate();
-        
+
         // Seed with baseline data
         em.persist(new Customer("test-user", "test@example.com"));
     }
 }
 ----
 
-=== Use Case: Conditional Setup by Tag
+===== Use Case: Conditional Setup by Tag
 
 Execute setup only for scenarios with specific tags:
 
@@ -206,7 +302,7 @@ public class ConditionalSetupObserver {
 }
 ----
 
-=== Use Case: Failure Logging and Screenshots
+===== Use Case: Failure Logging and Screenshots
 
 Capture additional diagnostics when a scenario fails:
 
@@ -224,10 +320,10 @@ public class FailureHandler {
         if (event.isFailed()) {
             LOG.errorf("Scenario FAILED: %s (line %d in %s)",
                 event.getName(), event.getLine(), event.getUri());
-            
+
             // Capture screenshot for UI tests
             screenshotService.capture("failure-" + event.getName() + ".png");
-            
+
             // Log additional context
             LOG.error("Tags: " + event.getTags());
         }
@@ -235,7 +331,7 @@ public class FailureHandler {
 }
 ----
 
-=== Use Case: Test Metrics
+===== Use Case: Test Metrics
 
 Collect metrics for test execution analysis:
 
@@ -257,7 +353,7 @@ public class TestMetricsObserver {
         Long startTime = scenarioStartTimes.remove(event.getName());
         if (startTime != null) {
             long duration = System.currentTimeMillis() - startTime;
-            
+
             registry.timer("cucumber.scenario.duration",
                     "name", event.getName(),
                     "status", event.getStatus().toString())
@@ -267,7 +363,7 @@ public class TestMetricsObserver {
 }
 ----
 
-=== Combining with ScenarioScope
+===== Combining with ScenarioScope
 
 Lifecycle events work seamlessly with `@ScenarioScope` beans. The `@BeforeScenario` event fires before the scenario context is activated, and `@AfterScenario` fires before the context is destroyed:
 
@@ -279,12 +375,12 @@ public class TestContext {
     // getters/setters
 }
 
-@ApplicationScoped  
+@ApplicationScoped
 public class AuthSetupObserver {
 
     @Inject
     TestContext testContext;
-    
+
     @Inject
     AuthService authService;
 
@@ -297,9 +393,118 @@ public class AuthSetupObserver {
 }
 ----
 
+[[quarkus-integration-test]]
+=== QuarkusIntegrationTest
+
+To run your features against the packaged application (a jar or a container image), extend `CucumberQuarkusIntegrationTest`.
+It works like a https://quarkus.io/guides/getting-started-testing#quarkus-integration-test[`@QuarkusIntegrationTest`]: the application is started as a separate process, and your steps talk to it over the network, e.g. with REST Assured.
+This needs the Failsafe plugin, see <<failsafe>>.
+
+[source,java]
+----
+import io.quarkiverse.cucumber.CucumberQuarkusIntegrationTest;
+
+public class MyFeaturesIT extends CucumberQuarkusIntegrationTest {
+
+}
+----
+
+By default, Cucumber only uses the features and step classes in the package of the test class, unlike in a `CucumberQuarkusTest`.
+Keep integration test features and steps in their own package, so the step classes of your `CucumberQuarkusTest` (which rely on CDI) are not picked up.
+To use other features or step classes, configure `features` and `glue` with `@CucumberOptions`.
+
+Run the integration tests with `mvn verify`.
+Failsafe runs test classes ending in `IT`, and Surefire skips them.
+
+==== How It Works
+
+When you run `mvn verify`, the following happens:
+
+. Surefire runs your unit tests and `CucumberQuarkusTest` classes.
+. The Quarkus Maven plugin packages the application and writes `target/quarkus-artifact.properties`, which describes the build output: a jar, a native executable or a container image.
+. Failsafe runs the test classes ending in `IT`. `CucumberQuarkusIntegrationTest` starts the application from that build output as a separate process and waits until it is ready.
+. Cucumber runs the features inside the test JVM, the steps talk to the running application.
+. When the test class is finished, the application is stopped.
+
+==== Step Definitions
+
+The application runs in its own process, so step classes are not CDI beans.
+They are created like in plain Cucumber:
+
+* by the `objectFactory` configured in `@CucumberOptions`,
+* otherwise by a single object factory found on the classpath, e.g. by adding `io.cucumber:cucumber-picocontainer` to share state between step classes,
+* otherwise by calling the no-arg constructor, which must not be private.
+
+A new instance of each step class is created for every scenario.
+
+[source,java]
+----
+import static io.restassured.RestAssured.given;
+import static org.hamcrest.Matchers.is;
+
+import io.cucumber.java.en.Given;
+import io.cucumber.java.en.Then;
+import io.restassured.response.ValidatableResponse;
+
+public class GreetingSteps {
+
+    private ValidatableResponse response;
+
+    @Given("I call {string}")
+    public void call(String path) {
+        response = given().when().get(path).then();
+    }
+
+    @Then("the application answers {int} with {string}")
+    public void answers(int status, String body) {
+        response.statusCode(status).body(is(body));
+    }
+}
+----
+
+REST Assured is configured to call the started application, no URL or port needs to be set.
+Use Cucumber's own hooks (`@Before`, `@After`) for setup and cleanup.
+
+[[integration-test-limitations]]
+==== Limitations
+
+The application and its CDI container run in a separate process, so the following is not available:
+
+* Injecting beans or configuration of the application (`@Inject`, `@ConfigProperty`) into step classes
+* `@ScenarioScope`
+* `@BeforeScenario` and `@AfterScenario` events
+* The `test` configuration profile: the application runs with the `prod` profile, so configuration of the `%test` profile does not apply to it.
+See the https://quarkus.io/guides/getting-started-testing#quarkus-integration-test[Quarkus testing guide] for how to use another profile.
+* Running single feature files from the IDE, see <<ide-integration>>
+
+[[quarkus-native-test]]
+=== Quarkus Native Test
+
+The same `CucumberQuarkusIntegrationTest` classes run against a native executable when you build one as part of the test run:
+
+[source,shell]
+----
+mvn verify -Dquarkus.native.enabled=true
+----
+
+Quarkus builds the native executable, and the test starts it instead of the jar.
+Cucumber still runs inside the test JVM, so writing features and step classes works exactly as described in <<quarkus-integration-test>>.
+`CucumberQuarkusTest` classes always run in JVM mode.
+
+[[native-test-limitations]]
+==== Limitations
+
+All <<integration-test-limitations,limitations of integration tests>> apply, and additionally:
+
+* The native executable has to run on your machine.
+A container build (`-Dquarkus.native.container-build=true`) produces a Linux executable, which cannot be started on macOS or Windows.
+There, install Mandrel or GraalVM in the version required by your Quarkus version, or run native tests on Linux, e.g. in CI.
+* Building the native executable takes considerably longer than packaging a jar.
+
+[[ide-integration]]
 == IDE Integration
 
-The test class can by run by any IDE with support for JUnit5.
+The test classes can be run by any IDE with support for JUnit.
 
 In IntelliJ it is possible to directly run feature files:
 
@@ -317,6 +522,9 @@ public class MyTest extends CucumberQuarkusTest {
     }
 }
 ----
+
+Running single feature files is only supported for `CucumberQuarkusTest`, `runMain` is not available for `CucumberQuarkusIntegrationTest`.
+Run integration tests through their test class, and package the application first (e.g. `mvn package`), because the test starts the existing build output.
 
 ////
 Uncomment if we end up having configuration properties for this extension
