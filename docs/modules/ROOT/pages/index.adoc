@@ -297,6 +297,104 @@ public class AuthSetupObserver {
 }
 ----
 
+== Integration Tests
+
+`CucumberQuarkusTest` runs your features inside the test JVM, like `@QuarkusTest`.
+To run them against the packaged application instead (a jar, a native executable or a container image), extend `CucumberQuarkusIntegrationTest`.
+It works like a https://quarkus.io/guides/getting-started-testing#quarkus-integration-test[`@QuarkusIntegrationTest`]: the application is started as a separate process, and your steps talk to it over the network, e.g. with REST Assured.
+
+[source,java]
+----
+import io.quarkiverse.cucumber.CucumberOptions;
+import io.quarkiverse.cucumber.CucumberQuarkusIntegrationTest;
+
+@CucumberOptions
+public class MyFeaturesIT extends CucumberQuarkusIntegrationTest {
+
+}
+----
+
+With an empty `@CucumberOptions`, Cucumber only uses the features and step classes in the package of the test class.
+Keep integration test features and steps in their own package, or configure `features` and `glue` explicitly, so the step classes of your `CucumberQuarkusTest` (which rely on CDI) are not picked up.
+
+=== Step Definitions
+
+The application runs in its own process, so step classes are not CDI beans.
+They are created like in plain Cucumber:
+
+* by the `objectFactory` configured in `@CucumberOptions`,
+* otherwise by a single object factory found on the classpath, e.g. by adding `io.cucumber:cucumber-picocontainer` to share state between step classes,
+* otherwise by calling the no-arg constructor, which must not be private.
+
+A new instance of each step class is created for every scenario.
+
+[source,java]
+----
+import static io.restassured.RestAssured.given;
+import static org.hamcrest.Matchers.is;
+
+import io.cucumber.java.en.Given;
+import io.cucumber.java.en.Then;
+import io.restassured.response.ValidatableResponse;
+
+public class GreetingSteps {
+
+    private ValidatableResponse response;
+
+    @Given("I call {string}")
+    public void call(String path) {
+        response = given().when().get(path).then();
+    }
+
+    @Then("the application answers {int} with {string}")
+    public void answers(int status, String body) {
+        response.statusCode(status).body(is(body));
+    }
+}
+----
+
+REST Assured is configured to call the started application, no URL or port needs to be set.
+
+The following features need CDI and are only available with `CucumberQuarkusTest`:
+
+* `@Inject` and `@ConfigProperty` in step classes
+* `@ScenarioScope`
+* `@BeforeScenario` and `@AfterScenario` events
+
+Use Cucumber's own hooks (`@Before`, `@After`) for setup and cleanup instead.
+
+=== Running the Tests
+
+Integration tests run after the application is packaged, so they need the Maven Failsafe plugin:
+
+[source,xml]
+----
+<plugin>
+    <artifactId>maven-failsafe-plugin</artifactId>
+    <executions>
+        <execution>
+            <goals>
+                <goal>integration-test</goal>
+                <goal>verify</goal>
+            </goals>
+            <configuration>
+                <systemPropertyVariables>
+                    <java.util.logging.manager>org.jboss.logmanager.LogManager</java.util.logging.manager>
+                    <maven.home>${maven.home}</maven.home>
+                </systemPropertyVariables>
+            </configuration>
+        </execution>
+    </executions>
+</plugin>
+----
+
+Projects created with the Quarkus tooling already contain this configuration.
+Failsafe runs test classes ending in `IT`, and Surefire skips them.
+
+Run the integration tests with `mvn verify`.
+To test a native executable, build it as part of the same run, e.g. with `mvn verify -Dquarkus.native.enabled=true`.
+When running an integration test from your IDE, package the application first (e.g. `mvn package`), because the test starts the existing build output.
+
 == IDE Integration
 
 The test class can by run by any IDE with support for JUnit5.
