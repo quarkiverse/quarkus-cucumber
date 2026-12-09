@@ -119,6 +119,10 @@ The extension runs your features in three ways:
 |no
 |===
 
+In all three, every scenario is reported as a test, grouped by its feature.
+Cucumber's `@BeforeAll` and `@AfterAll` hooks run before the first and after the last scenario of a test class.
+If one of them fails, the failure is reported for the test class (its `getTests` method), and when a `@BeforeAll` hook fails, the scenarios are not run.
+
 [[quarkus-test]]
 === QuarkusTest (JVM)
 
