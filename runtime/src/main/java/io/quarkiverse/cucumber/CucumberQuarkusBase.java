@@ -8,8 +8,10 @@ import java.util.LinkedList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Predicate;
+import java.util.stream.Stream;
 
 import org.jboss.logging.Logger;
 import org.junit.jupiter.api.Assertions;
@@ -20,6 +22,7 @@ import org.junit.jupiter.api.TestFactory;
 
 import io.cucumber.core.backend.ObjectFactory;
 import io.cucumber.core.eventbus.EventBus;
+import io.cucumber.core.exception.ExceptionUtils;
 import io.cucumber.core.feature.FeatureParser;
 import io.cucumber.core.filter.Filters;
 import io.cucumber.core.gherkin.Pickle;
@@ -57,7 +60,7 @@ abstract class CucumberQuarkusBase {
     private static final Logger LOG = Logger.getLogger(CucumberQuarkusBase.class);
 
     @TestFactory
-    List<DynamicNode> getTests() {
+    Stream<DynamicNode> getTests() {
         EventBus eventBus = new TimeServiceEventBus(Clock.systemUTC(), UUID::randomUUID);
         final FeatureParser parser = new FeatureParser(eventBus::generateId);
 
@@ -112,8 +115,6 @@ abstract class CucumberQuarkusBase {
         CucumberExecutionContext context = cucumberExecutionContext(eventBus, runtimeOptions, exitStatus);
 
         List<DynamicNode> features = new LinkedList<>();
-        features.add(DynamicTest.dynamicTest("Start Cucumber", context::startTestRun));
-        features.add(DynamicTest.dynamicTest("Before All Features", context::runBeforeAllHooks));
 
         Predicate<Pickle> filters = new Filters(runtimeOptions);
 
@@ -122,14 +123,16 @@ abstract class CucumberQuarkusBase {
         EventHandler<TestCaseFinished> scenarioFinishedHandler = this::afterScenario;
 
         featureSupplier.get().forEach(f -> {
+            AtomicBoolean featureStarted = new AtomicBoolean();
             List<DynamicTest> tests = new LinkedList<>();
-            tests.add(DynamicTest.dynamicTest("Start Feature",
-                    getTestSourceUri(f.getUri(), f.getLocation()), () -> context.beforeFeature(f)));
             f.getPickles()
                     .stream()
                     .filter(filters)
                     .forEach(p -> tests.add(DynamicTest.dynamicTest(p.getName(),
                             getTestSourceUri(p.getUri(), p.getLocation()), () -> {
+                                if (featureStarted.compareAndSet(false, true)) {
+                                    context.beforeFeature(f);
+                                }
                                 AtomicReference<TestStepFinished> resultAtomicReference = new AtomicReference<>();
                                 EventHandler<TestStepFinished> handler = event -> {
                                     if (event.getResult().getStatus() != Status.PASSED) {
@@ -169,14 +172,43 @@ abstract class CucumberQuarkusBase {
                                 }
                             })));
 
-            if (tests.size() > 1) {
-                features.add(DynamicContainer.dynamicContainer(f.getName().orElse(f.getSource()), tests.stream()));
+            if (!tests.isEmpty()) {
+                features.add(DynamicContainer.dynamicContainer(f.getName().orElse(f.getSource()),
+                        getTestSourceUri(f.getUri(), f.getLocation()), tests.stream()));
             }
         });
-        features.add(DynamicTest.dynamicTest("After All Features", context::runAfterAllHooks));
-        features.add(DynamicTest.dynamicTest("Finish Cucumber", context::finishTestRun));
 
-        return features;
+        // Only scenarios are reported as tests. Cucumber is started here and finished when JUnit closes the stream,
+        // after all scenarios ran.
+        context.startTestRun();
+        try {
+            context.runBeforeAllHooks();
+        } catch (Throwable e) {
+            // like Cucumber, skip the scenarios, but finish the test run
+            finishTestRun(context, e);
+        }
+        return features.stream().onClose(() -> finishTestRun(context, null));
+    }
+
+    /**
+     * Runs the after all hooks and finishes the test run, then rethrows the first failure.
+     *
+     * @param failure a failure of the before all hooks, or {@code null}
+     */
+    private static void finishTestRun(CucumberExecutionContext context, Throwable failure) {
+        try {
+            context.runAfterAllHooks();
+        } catch (Throwable e) {
+            if (failure == null) {
+                failure = e;
+            } else {
+                failure.addSuppressed(e);
+            }
+        }
+        context.finishTestRun();
+        if (failure != null) {
+            throw ExceptionUtils.throwAsUncheckedException(failure);
+        }
     }
 
     private Class<? extends CucumberQuarkusBase> findCucumberOptionAnnotatedClassSkippingProxies() {
