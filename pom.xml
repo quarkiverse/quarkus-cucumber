@@ -77,5 +77,17 @@
         <module>integration-tests</module>
       </modules>
     </profile>
+    <!-- not built by default, build the examples with -Dexamples -->
+    <profile>
+      <id>examples</id>
+      <activation>
+        <property>
+          <name>examples</name>
+        </property>
+      </activation>
+      <modules>
+        <module>examples</module>
+      </modules>
+    </profile>
   </profiles>
 </project>

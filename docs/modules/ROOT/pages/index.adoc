@@ -65,6 +65,8 @@ Native tests additionally need Mandrel or GraalVM in the version required by you
 
 == Usage
 
+Working examples of each way, and of combining them in one project, are in the https://github.com/quarkiverse/quarkus-cucumber/tree/main/examples[examples] directory.
+
 The extension runs your features in three ways:
 
 [cols="2,1,1,1"]
