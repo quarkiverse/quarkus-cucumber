@@ -86,7 +86,7 @@
         </property>
       </activation>
       <modules>
-        <module>examples</module>
+        <module>examples/maven</module>
       </modules>
     </profile>
   </profiles>

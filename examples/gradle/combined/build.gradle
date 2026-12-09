@@ -1,0 +1,29 @@
+plugins {
+    id 'java'
+    id 'io.quarkus'
+}
+
+repositories {
+    mavenCentral()
+    // the snapshot of quarkus-cucumber built from this repository
+    mavenLocal()
+}
+
+dependencies {
+    implementation enforcedPlatform("${quarkusPlatformGroupId}:${quarkusPlatformArtifactId}:${quarkusPlatformVersion}")
+    implementation 'io.quarkus:quarkus-rest'
+    testImplementation "io.quarkiverse.cucumber:quarkus-cucumber:${quarkusCucumberVersion}"
+    testImplementation 'io.quarkus:quarkus-junit'
+    testImplementation 'io.rest-assured:rest-assured'
+}
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_21
+    targetCompatibility = JavaVersion.VERSION_21
+}
+
+tasks.withType(Test).configureEach {
+    useJUnitPlatform()
+    // Gradle does not pass system properties to the tests, forward Cucumber options like -Dcucumber.filter.tags=@smoke
+    systemProperties providers.systemPropertiesPrefixedBy('cucumber.').get()
+}

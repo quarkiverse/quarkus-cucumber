@@ -1,0 +1,5 @@
+.gradle/
+build/
+
+# the wrapper is needed to build the examples, the root .gitignore excludes all jars
+!gradle/wrapper/gradle-wrapper.jar
