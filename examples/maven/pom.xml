@@ -5,9 +5,10 @@
         <groupId>io.quarkiverse.cucumber</groupId>
         <artifactId>quarkus-cucumber-parent</artifactId>
         <version>999-SNAPSHOT</version>
+        <relativePath>../../pom.xml</relativePath>
     </parent>
     <artifactId>quarkus-cucumber-examples-parent</artifactId>
-    <name>Quarkus - Cucumber - Examples</name>
+    <name>Quarkus - Cucumber - Examples - Maven</name>
     <packaging>pom</packaging>
     <modules>
         <module>jvm</module>
